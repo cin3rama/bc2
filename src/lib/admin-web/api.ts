@@ -250,6 +250,7 @@ export type AdminAv2StatusResponse = {
 export type AdminAv2PerformanceSummary = {
     gross_pnl: string;
     net_pnl: string;
+    profit_factor: string | null;
     fees: string;
     trade_count: number;
     wins: number;
@@ -317,6 +318,7 @@ export type AdminAv2PerformanceRow = {
     account_label: string | null;
     gross_pnl: string;
     net_pnl: string;
+    profit_factor: string | null;
     fees: string;
     trade_count: number;
     wins: number;

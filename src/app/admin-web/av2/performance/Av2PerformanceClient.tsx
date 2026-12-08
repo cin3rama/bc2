@@ -39,6 +39,7 @@ type SortKey =
     | "ticker"
     | "strategy_family"
     | "net_pnl"
+    | "profit_factor"
     | "gross_pnl"
     | "fees"
     | "trade_count"
@@ -203,6 +204,47 @@ function formatDecimal(
     return parsed.toFixed(2);
 }
 
+function formatProfitFactor(value: string | null | undefined): string {
+    if (value == null) return "N/A";
+    if (value === "Infinity") return "∞";
+
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed.toFixed(2) : "N/A";
+}
+
+function signedMoney(value: string | null | undefined): string {
+    if (value == null) return "—";
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return "—";
+    const magnitude = Math.abs(parsed).toFixed(2);
+    if (magnitude === "0.00") return "$0.00";
+    return `${parsed > 0 ? "+" : "-"}$${magnitude}`;
+}
+
+function realizedNetPnlClass(value: string | null | undefined): string {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || Math.abs(parsed).toFixed(2) === "0.00") {
+        return "font-semibold text-gray-900 dark:text-gray-100";
+    }
+    return parsed > 0
+        ? "font-semibold text-green-700 dark:text-green-300"
+        : "font-semibold text-red-700 dark:text-red-300";
+}
+
+function compareProfitFactors(
+    a: string | null | undefined,
+    b: string | null | undefined,
+    direction: SortDirection
+): number {
+    const left = a == null ? NaN : Number(a);
+    const right = b == null ? NaN : Number(b);
+    // N/A stays last in both directions; Infinity ranks above finite PF.
+    if (Number.isNaN(left)) return Number.isNaN(right) ? 0 : 1;
+    if (Number.isNaN(right)) return -1;
+    const comparison = left === right ? 0 : left < right ? -1 : 1;
+    return direction === "asc" ? comparison : -comparison;
+}
+
 function decimalAsChartNumber(
     value: string
 ): number {
@@ -270,6 +312,8 @@ function compareRows(
     key: SortKey
 ): number {
     switch (key) {
+        case "profit_factor":
+            return compareProfitFactors(a.profit_factor, b.profit_factor, "asc");
         case "net_pnl":
         case "gross_pnl":
         case "fees":
@@ -804,6 +848,9 @@ export default function Av2PerformanceClient() {
             return [
                 ...data.rows,
             ].sort((a, b) => {
+                if (sortKey === "profit_factor") {
+                    return compareProfitFactors(a.profit_factor, b.profit_factor, sortDirection);
+                }
                 const comparison =
                     compareRows(
                         a,
@@ -1367,6 +1414,9 @@ export default function Av2PerformanceClient() {
 
                             {agentPerformanceExpanded ? (
                                 <CardContent className="pt-0">
+                                    <div className="mb-2 text-[11px] text-gray-600 dark:text-gray-300">
+                                        Net PnL is realized for the selected period. Δ vs Prior compares it with the preceding equal-duration period.
+                                    </div>
                                     <div className="overflow-x-auto">
                                         <table className="min-w-full text-xs md:text-sm">
                                             <thead>
@@ -1393,6 +1443,10 @@ export default function Av2PerformanceClient() {
                                                         "Net PnL",
                                                     ],
                                                     [
+                                                        "profit_factor",
+                                                        "PF",
+                                                    ],
+                                                    [
                                                         "gross_pnl",
                                                         "Gross PnL",
                                                     ],
@@ -1414,7 +1468,7 @@ export default function Av2PerformanceClient() {
                                                     ],
                                                     [
                                                         "change_vs_prior_period",
-                                                        "Change",
+                                                        "Δ vs Prior",
                                                     ],
                                                     [
                                                         "suppression_count",
@@ -1498,10 +1552,12 @@ export default function Av2PerformanceClient() {
                                                             )}
                                                         </td>
 
-                                                        <td className="px-2 py-2 text-right">
-                                                            {formatDecimal(
-                                                                row.net_pnl
-                                                            )}
+                                                        <td className={`whitespace-nowrap px-2 py-2 text-right tabular-nums ${realizedNetPnlClass(row.net_pnl)}`}>
+                                                            {signedMoney(row.net_pnl)}
+                                                        </td>
+
+                                                        <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
+                                                            {formatProfitFactor(row.profit_factor)}
                                                         </td>
 
                                                         <td className="px-2 py-2 text-right">
@@ -1533,10 +1589,10 @@ export default function Av2PerformanceClient() {
                                                             )}
                                                         </td>
 
-                                                        <td className="px-2 py-2 text-right">
-                                                            {formatDecimal(
-                                                                row.change_vs_prior_period
-                                                            )}
+                                                        <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-gray-600 dark:text-gray-400"
+                                                            title="Current period Net PnL minus the preceding equal-duration period; not realized PnL."
+                                                        >
+                                                            {signedMoney(row.change_vs_prior_period)}
                                                         </td>
 
                                                         <td className="px-2 py-2 text-right">
@@ -1560,7 +1616,7 @@ export default function Av2PerformanceClient() {
                                             0 ? (
                                                 <tr>
                                                     <td
-                                                        colSpan={14}
+                                                        colSpan={15}
                                                         className="py-3 text-center text-xs text-gray-600 dark:text-gray-300"
                                                     >
                                                         No AV2 performance rows were returned for the selected filters.
@@ -1597,13 +1653,15 @@ export default function Av2PerformanceClient() {
                                             Grand Total
                                         </div>
 
-                                        <div className="grid gap-x-4 gap-y-2 border-b border-gray-200 pb-3 sm:grid-cols-3 xl:grid-cols-6 dark:border-gray-800">
+                                        <div className="grid gap-x-4 gap-y-2 border-b border-gray-200 pb-3 sm:grid-cols-3 xl:grid-cols-7 dark:border-gray-800">
                                             <CompactMetric
                                                 label="Net PnL"
-                                                value={formatDecimal(
-                                                    data.grand_total
-                                                        .net_pnl
-                                                )}
+                                                value={<span className={realizedNetPnlClass(data.grand_total.net_pnl)}>{signedMoney(data.grand_total.net_pnl)}</span>}
+                                            />
+
+                                            <CompactMetric
+                                                label="PF"
+                                                value={formatProfitFactor(data.grand_total.profit_factor)}
                                             />
 
                                             <CompactMetric
@@ -1720,10 +1778,12 @@ export default function Av2PerformanceClient() {
                                                         <div className="grid gap-x-4 gap-y-2 sm:grid-cols-3">
                                                             <CompactMetric
                                                                 label="Net PnL"
-                                                                value={formatDecimal(
-                                                                    account.metrics
-                                                                        .net_pnl
-                                                                )}
+                                                                value={<span className={realizedNetPnlClass(account.metrics.net_pnl)}>{signedMoney(account.metrics.net_pnl)}</span>}
+                                                            />
+
+                                                            <CompactMetric
+                                                                label="PF"
+                                                                value={formatProfitFactor(account.metrics.profit_factor)}
                                                             />
 
                                                             <CompactMetric
@@ -1845,18 +1905,12 @@ export default function Av2PerformanceClient() {
                                         <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-6">
                                             <CompactMetric
                                                 label="Current Net PnL"
-                                                value={formatDecimal(
-                                                    data.grand_total
-                                                        .net_pnl
-                                                )}
+                                                value={signedMoney(data.grand_total.net_pnl)}
                                             />
 
                                             <CompactMetric
                                                 label="Prior Net PnL"
-                                                value={formatDecimal(
-                                                    data.comparison
-                                                        .net_pnl
-                                                )}
+                                                value={signedMoney(data.comparison.net_pnl)}
                                             />
 
                                             <CompactMetric
